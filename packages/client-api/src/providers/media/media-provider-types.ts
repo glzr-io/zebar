@@ -23,13 +23,16 @@ export interface MediaControlOptions {
 export interface MediaSession {
   sessionId: string;
   title: string | null;
+  subtitle?: string | null;
   artist: string | null;
   albumTitle: string | null;
   albumArtist: string | null;
   trackNumber: number;
+  albumTrackCount?: number;
   startTime: number;
   endTime: number;
   position: number;
+  thumbnail?: string | null;
   isPlaying: boolean;
   isNextEnabled: boolean;
   isPreviousEnabled: boolean;

@@ -364,11 +364,14 @@ No config options.
 | Variable           | Description                   | Return type             |
 | ------------------ | ----------------------------- | ----------------------- |
 | `sessionId`         | Unique identifier for the media session.    | `string` |
-| `title`         | Title of the media session.    | `string` |
+| `title`         | Title of the media session.    | `string \| null` |
+| `subtitle`         | Subtitle of the media session.    | `string \| null` |
 | `artist`      | Artist of the media session. | `string \| null` |
 | `albumTitle`    | Album title of the media session.         | `string \| null` |
 | `albumArtist` | Artist of the album (may differ from track artist). | `string \| null` |
 | `trackNumber` | Position of the track within its album.      | `number` |
+| `albumTrackCount` | Number of tracks in the album.      | `number` |
+| `thumbnail` | Thumbnail image as a data URL. | `string \| null` |
 | `startTime` | Timestamp (in seconds) where playback begins.      | `number` |
 | `endTime` | Timestamp (in seconds) where playback ends.      | `number` |
 | `position` | Timestamp (in seconds) of current playback position.      | `number` |

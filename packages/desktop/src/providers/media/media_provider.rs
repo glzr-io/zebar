@@ -4,6 +4,7 @@ use std::{
 };
 
 use anyhow::Context;
+use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use crossbeam::channel::{unbounded, Receiver, Sender};
 use serde::{Deserialize, Serialize};
 use tracing::{debug, warn};
@@ -14,12 +15,15 @@ use windows::{
     GlobalSystemMediaTransportControlsSessionManager as GsmtcManager,
     GlobalSystemMediaTransportControlsSessionPlaybackStatus as GsmtcPlaybackStatus,
   },
+  Storage::Streams::{DataReader, IRandomAccessStreamReference},
 };
 
 use crate::providers::{
   CommonProviderState, MediaFunction, Provider, ProviderFunction,
   ProviderFunctionResponse, ProviderInputMsg, RuntimeType,
 };
+
+const MAX_THUMBNAIL_SIZE_BYTES: u64 = 1024 * 1024;
 
 #[derive(Deserialize, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -37,10 +41,13 @@ pub struct MediaOutput {
 pub struct MediaSession {
   pub session_id: String,
   pub title: Option<String>,
+  pub subtitle: Option<String>,
   pub artist: Option<String>,
   pub album_title: Option<String>,
   pub album_artist: Option<String>,
   pub track_number: u32,
+  pub album_track_count: i32,
+  pub thumbnail: Option<String>,
   pub start_time: u64,
   pub end_time: u64,
   pub position: u64,
@@ -55,10 +62,13 @@ impl Default for MediaSession {
     Self {
       session_id: "".to_string(),
       title: None,
+      subtitle: None,
       artist: None,
       album_title: None,
       album_artist: None,
       track_number: 0,
+      album_track_count: 0,
+      thumbnail: None,
       start_time: 0,
       end_time: 0,
       position: 0,
@@ -499,19 +509,64 @@ impl MediaProvider {
     let properties = session.TryGetMediaPropertiesAsync()?.get()?;
 
     let title = properties.Title()?.to_string();
+    let subtitle = properties.Subtitle()?.to_string();
     let artist = properties.Artist()?.to_string();
     let album_title = properties.AlbumTitle()?.to_string();
     let album_artist = properties.AlbumArtist()?.to_string();
 
     session_output.title = (!title.is_empty()).then_some(title);
+    session_output.subtitle = (!subtitle.is_empty()).then_some(subtitle);
     session_output.artist = (!artist.is_empty()).then_some(artist);
     session_output.album_title =
       (!album_title.is_empty()).then_some(album_title);
     session_output.album_artist =
       (!album_artist.is_empty()).then_some(album_artist);
     session_output.track_number = properties.TrackNumber()? as u32;
+    session_output.album_track_count = properties.AlbumTrackCount()?;
+    session_output.thumbnail = match properties.Thumbnail() {
+      Ok(thumbnail) => match Self::read_thumbnail(&thumbnail) {
+        Ok(thumbnail) => thumbnail,
+        Err(error) => {
+          warn!("Failed to read media thumbnail: {}", error);
+          None
+        }
+      },
+      Err(error) => {
+        warn!("Failed to retrieve media thumbnail: {}", error);
+        None
+      }
+    };
 
     Ok(())
+  }
+
+  fn read_thumbnail(
+    thumbnail: &IRandomAccessStreamReference,
+  ) -> anyhow::Result<Option<String>> {
+    let stream = thumbnail.OpenReadAsync()?.get()?;
+    let size = stream.Size()?;
+    if size == 0 {
+      return Ok(None);
+    }
+    if size > MAX_THUMBNAIL_SIZE_BYTES {
+      warn!("Skipping media thumbnail larger than 1 MiB.");
+      return Ok(None);
+    }
+
+    let content_type = stream.ContentType()?.to_string();
+    if !content_type.starts_with("image/") {
+      return Ok(None);
+    }
+
+    let reader = DataReader::CreateDataReader(&stream)?;
+    reader.LoadAsync(size as u32)?.get()?;
+    let mut bytes = vec![0; size as usize];
+    reader.ReadBytes(&mut bytes)?;
+
+    Ok(Some(format!(
+      "data:{content_type};base64,{}",
+      BASE64.encode(bytes)
+    )))
   }
 
   /// Updates timeline properties (position/duration) in a `MediaSession`.
