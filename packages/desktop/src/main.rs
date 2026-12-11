@@ -119,6 +119,7 @@ async fn main() -> anyhow::Result<()> {
       commands::stop_all_preview_widgets,
       commands::set_always_on_top,
       commands::set_skip_taskbar,
+      commands::set_window_region,
       commands::shell_exec,
       commands::shell_spawn,
       commands::shell_write,
