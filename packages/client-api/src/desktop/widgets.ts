@@ -1,6 +1,9 @@
 import { getCurrentWindow } from '@tauri-apps/api/window';
 
-import { desktopCommands } from './desktop-commands';
+import {
+  desktopCommands,
+  type WindowRegionRect,
+} from './desktop-commands';
 import type { WidgetPlacement } from '~/config';
 
 export interface Widget {
@@ -59,6 +62,16 @@ export interface Widget {
   setZOrder(zOrder: ZOrder): Promise<void>;
 
   /**
+   * Limits the widget's window to the given rectangles, in physical
+   * pixels from its top-left corner. Outside them, the window neither
+   * draws nor takes mouse input, so clicks reach whatever is behind it.
+   * Pass `null` to restore the whole window.
+   *
+   * Only has an effect on Windows.
+   */
+  setWindowRegion(rects: WindowRegionRect[] | null): Promise<void>;
+
+  /**
    * Closes the widget's window.
    *
    * Same as calling `tauriWindow.close()`.
@@ -99,6 +112,8 @@ export function currentWidget(): Widget {
     tauriWindow,
     isPreview: state.isPreview,
     setZOrder: (zOrder: ZOrder) => setZOrder(tauriWindow, zOrder),
+    setWindowRegion: (rects: WindowRegionRect[] | null) =>
+      desktopCommands.setWindowRegion(rects),
     close: () => close(tauriWindow),
   };
 }

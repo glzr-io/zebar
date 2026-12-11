@@ -270,6 +270,45 @@ pub fn set_skip_taskbar(
   Ok(())
 }
 
+/// Limits the window to the given rectangles, in physical pixels from its
+/// top-left corner. Outside them, the window neither draws nor takes mouse
+/// input. `None` restores the whole window. Only has an effect on Windows.
+#[tauri::command]
+pub fn set_window_region(
+  window: Window,
+  rects: Option<Vec<WindowRegionRect>>,
+) -> anyhow::Result<(), String> {
+  let rects = rects.map(|rects| {
+    rects
+      .iter()
+      .map(|rect| {
+        (
+          tauri::PhysicalPosition::new(rect.x, rect.y),
+          tauri::PhysicalSize::new(rect.width, rect.height),
+        )
+      })
+      .collect::<Vec<_>>()
+  });
+
+  #[cfg(target_os = "windows")]
+  window
+    .set_window_region(rects.as_deref())
+    .map_err(|err| err.to_string())?;
+
+  #[cfg(not(target_os = "windows"))]
+  let _ = (window, rects);
+
+  Ok(())
+}
+
+#[derive(serde::Deserialize)]
+pub struct WindowRegionRect {
+  x: i32,
+  y: i32,
+  width: i32,
+  height: i32,
+}
+
 #[tauri::command]
 pub async fn shell_exec(
   program: String,

@@ -17,6 +17,7 @@ export const desktopCommands = {
   callProviderFunction,
   setAlwaysOnTop,
   setSkipTaskbar,
+  setWindowRegion,
   shellExec,
   shellSpawn,
   shellWrite,
@@ -128,6 +129,21 @@ function setAlwaysOnTop(): Promise<void> {
 
 function setSkipTaskbar(skip: boolean): Promise<void> {
   return invoke<void>('set_skip_taskbar', { skip });
+}
+
+function setWindowRegion(rects: WindowRegionRect[] | null): Promise<void> {
+  return invoke<void>('set_window_region', { rects });
+}
+
+/**
+ * A rectangle in physical pixels, relative to the window's top-left
+ * corner.
+ */
+export interface WindowRegionRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
 }
 
 function shellExec<TOutput extends string | Uint8Array = string>(
