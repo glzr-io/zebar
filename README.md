@@ -38,7 +38,25 @@ Navigate to the marketplace within the GUI to browse and install widget packs.
 
 ### Auto-starting widgets
 
-Widgets can be set to run on startup by right clicking the Zebar tray icon then going to `Widget packs` -> `<pack name>` -> `<widget name>` -> `Run on startup` and clicking the widget name to check it.
+Right-click the Zebar tray icon and choose `Widget packs` → your pack → your widget → `Run on start-up`. Check the preset you want Zebar to open. Uncheck it to stop launching that preset.
+
+Zebar stores these choices in `~/.glzr/zebar/settings.json`. For example, this entry opens the starter pack's vanilla widget with its default preset:
+
+```json
+{
+  "startupConfigs": [
+    { "pack": "glzr-io.starter", "widget": "vanilla", "preset": "default" }
+  ]
+}
+```
+
+When adapting someone else's settings, install the widget pack first. Each entry in `startupConfigs` refers to one preset in an installed pack:
+
+- `pack` is the marketplace pack ID. For a local pack, use the top-level `name` in its `zpack.json`.
+- `widget` is the `name` of an entry in that pack's `widgets` array.
+- `preset` is the `name` of an entry in that widget's `presets` array.
+
+Keep the other entries if you want those widgets to keep launching. An empty `startupConfigs` array starts Zebar without opening any widgets.
 
 ## 🌟 Intro to Zebar
 
