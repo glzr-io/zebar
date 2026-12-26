@@ -6,17 +6,21 @@
   "required": ["startupConfigs"],
   "properties": {
     "startupConfigs": {
+      "description": "Widget presets to open when Zebar starts. Use an empty array to open none.",
       "type": "array",
       "items": {
         "type": "object",
         "properties": {
           "pack": {
+            "description": "Marketplace pack ID or the top-level name in a local pack's zpack.json.",
             "type": "string"
           },
           "widget": {
+            "description": "Name of a widget in the selected pack's widgets array.",
             "type": "string"
           },
           "preset": {
+            "description": "Name of a preset in the selected widget's presets array.",
             "type": "string"
           }
         },
