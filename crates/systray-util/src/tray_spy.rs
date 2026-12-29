@@ -12,11 +12,12 @@ use windows::{
         VirtualAllocEx, VirtualFreeEx, MEM_COMMIT, MEM_RELEASE,
         PAGE_READWRITE,
       },
-      Threading::{OpenProcess, PROCESS_ALL_ACCESS},
+      Threading::{GetCurrentProcessId, OpenProcess, PROCESS_ALL_ACCESS},
     },
     UI::{
       Controls::{TBBUTTON, TBSTATE_HIDDEN},
       Shell::{
+        SHAllocShared, SHFreeShared, SHLockShared, SHUnlockShared,
         NIF_GUID, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE,
         NIM_MODIFY, NIM_SETVERSION, NIS_HIDDEN, NOTIFYICONDATAW_0,
         NOTIFY_ICON_DATA_FLAGS, NOTIFY_ICON_INFOTIP_FLAGS,
@@ -52,6 +53,37 @@ struct ShellTrayMessage {
   message_type: u32,
   icon_data: NotifyIconData,
   version: u32,
+}
+
+/// App bar message sent to `Shell_TrayWnd` by `SHAppBarMessage`.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct AppBarMessage {
+  data: AppBarData,
+  message_type: u32,
+
+  /// Handle from `SHAllocShared` to a copy of `data`, which the tray
+  /// window writes its response to. Zero for messages without a response.
+  shared_data: u64,
+
+  /// Process that `shared_data` was allocated for (i.e. the process that
+  /// owns the tray window).
+  process_id: u32,
+}
+
+/// Contains the data for an app bar.
+///
+/// Uses a 32-bit window handle regardless of architecture, which makes it
+/// different than the `windows` crate's `APPBARDATA` type.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct AppBarData {
+  size: u32,
+  window_handle: u32,
+  callback_message: u32,
+  edge: u32,
+  rect: [i32; 4],
+  lparam: i64,
 }
 
 /// Contains the data for a system tray icon.
@@ -345,6 +377,19 @@ impl TraySpy {
     };
 
     match copy_data.dwData {
+      0 if !copy_data.lpData.is_null()
+        && copy_data.cbData as usize
+          == std::mem::size_of::<AppBarMessage>() =>
+      {
+        let app_bar_message = unsafe {
+          copy_data.lpData.cast::<AppBarMessage>().read_unaligned()
+        };
+
+        Self::forward_app_bar_message(hwnd, wparam, &app_bar_message)
+          .unwrap_or_else(|| {
+            Self::forward_message(hwnd, msg, wparam, lparam)
+          })
+      }
       1 if !copy_data.lpData.is_null() => {
         let tray_message =
           unsafe { &*copy_data.lpData.cast::<ShellTrayMessage>() };
@@ -400,6 +445,99 @@ impl TraySpy {
       }
       _ => Self::forward_message(hwnd, msg, wparam, lparam),
     }
+  }
+
+  /// Forwards an app bar message that was sent from our own process.
+  ///
+  /// When the sender and tray window are in the same process,
+  /// `SHAllocShared` returns a plain pointer instead of a shareable
+  /// handle. The real tray window can't access this, and silently ignores
+  /// the message while still reporting success. The data therefore has to
+  /// be shared again with the process of the real tray window.
+  ///
+  /// Returns `None` if the message can be forwarded as is.
+  fn forward_app_bar_message(
+    hwnd: HWND,
+    wparam: WPARAM,
+    message: &AppBarMessage,
+  ) -> Option<LRESULT> {
+    let own_process_id = unsafe { GetCurrentProcessId() };
+    let sender = HWND(message.data.window_handle as usize as _);
+
+    if message.shared_data == 0
+      || message.process_id != own_process_id
+      || Self::window_process_id(sender) != own_process_id
+    {
+      return None;
+    }
+
+    let real_tray = HWND(Util::find_tray_window(hwnd.0 as isize)? as _);
+    let tray_process_id = Self::window_process_id(real_tray);
+
+    let source = HANDLE(message.shared_data as usize as _);
+    let source_data =
+      unsafe { SHLockShared(source, own_process_id) }.cast::<AppBarData>();
+
+    if source_data.is_null() {
+      return None;
+    }
+
+    let shared = unsafe {
+      SHAllocShared(
+        Some(source_data.cast_const().cast()),
+        std::mem::size_of::<AppBarData>() as u32,
+        tray_process_id,
+      )
+    };
+
+    let result = (!shared.is_invalid()).then(|| {
+      let message = AppBarMessage {
+        shared_data: shared.0 as usize as u64,
+        process_id: tray_process_id,
+        ..*message
+      };
+
+      let copy_data = COPYDATASTRUCT {
+        dwData: 0,
+        cbData: std::mem::size_of::<AppBarMessage>() as u32,
+        lpData: std::ptr::from_ref(&message).cast_mut().cast(),
+      };
+
+      let result = unsafe {
+        SendMessageW(
+          real_tray,
+          WM_COPYDATA,
+          wparam,
+          LPARAM(std::ptr::from_ref(&copy_data) as isize),
+        )
+      };
+
+      // Copy the response back to where the sender expects it.
+      let response = unsafe { SHLockShared(shared, tray_process_id) }
+        .cast::<AppBarData>();
+
+      if !response.is_null() {
+        unsafe {
+          *source_data = *response;
+          let _ = SHUnlockShared(response.cast_const().cast());
+        }
+      }
+
+      let _ = unsafe { SHFreeShared(shared, tray_process_id) };
+      result
+    });
+
+    let _ = unsafe { SHUnlockShared(source_data.cast_const().cast()) };
+    result
+  }
+
+  /// Gets the ID of the process that owns the given window.
+  fn window_process_id(window_handle: HWND) -> u32 {
+    let mut process_id = u32::default();
+    unsafe {
+      GetWindowThreadProcessId(window_handle, Some(&mut process_id))
+    };
+    process_id
   }
 
   /// Brings the spy window to the top of the z-order.
